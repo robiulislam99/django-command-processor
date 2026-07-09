@@ -38,6 +38,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    
+    # local apps
+    'properties',
 ]
 
 MIDDLEWARE = [
@@ -83,6 +86,13 @@ DATABASES = {
         'PORT': config('DB_PORT', default='5432'),
     }
 }
+
+# Root folder for the Booking.com JSON data feed (changelog/, accommodation_details/,
+# reviews/, reviews_scores/, search/, custom_static/, static/). Defaults to a
+# `booking/` folder at the project root, but can be overridden in .env if the
+# data lives somewhere else (e.g. a mounted network drive on the server).
+BOOKING_DATA_DIR = config('BOOKING_DATA_DIR', default=str(BASE_DIR / 'booking'))
+
 
 
 # Password validation
