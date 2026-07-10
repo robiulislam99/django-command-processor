@@ -94,6 +94,35 @@ def read_feed_records(feed: FeedName, date_str: str, bucket: Bucket) -> Iterator
         yield data.get("rental_property", data)
 
 
+def build_search_price_map(date_str: str) -> dict:
+    """
+    Reads every search feed file for a date (both 'changed' and 'opened'
+    buckets) and builds a lookup: property id -> {currency, price}.
+
+    Search records look like:
+    {
+      "id": 16124699,
+      "currency": {"accommodation": "EUR", "booker": "USD"},
+      "price": {"base": {"accommodation_currency": 107.14, "booker_currency": 122.5}},
+      ...
+    }
+
+    Call this ONCE per date, before processing accommodation_details records,
+    then look up each property by raw.get("id") in the returned dict.
+    """
+    price_map = {}
+    for bucket in ("changed", "opened"):
+        for record in read_feed_records("search", date_str, bucket):
+            record_id = record.get("id")
+            if record_id is None:
+                continue
+            price_map[record_id] = {
+                "currency": record.get("currency", {}).get("booker"),
+                "price": record.get("price", {}).get("base", {}).get("booker_currency"),
+            }
+    return price_map
+
+
 def iter_all_accommodation_details(date_str: str) -> Iterator[dict]:
     """
     Convenience: yields every accommodation_details record for a date,

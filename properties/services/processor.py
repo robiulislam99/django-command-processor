@@ -16,14 +16,14 @@ The single processing function :
     input always produces the same output, so it's trivial to unit-test.
 """
 
-from curses import raw
 import re
 from datetime import datetime
 from django.utils.text import slugify
 from .static_data import resolve_country_name, resolve_city_name
 from django.contrib.gis.geos import Point
-
+from .file_locator import search_price_map
 from .static_data import get_accommodation_type_name_map, get_property_type_category_map
+from .static_data import get_accommodation_facility_map, get_facility_type_name_map
 
 
 def resolve_property_type(accommodation_type_code) -> tuple[str, str]:
@@ -59,7 +59,30 @@ def resolve_latlon(raw_latitude, raw_longitude):
 
 
 
+def resolve_images(photos: list) -> tuple[str, list]:
+    """
+    photos (raw list of {main_photo, url: {standard, thumbnail}}) ->
+    (feature_image, images)
 
+    feature_image = 'standard' url of the photo with main_photo=True
+                    (falls back to first photo's standard url if none marked main)
+    images = list of all 'standard' urls
+    """
+    if not photos:
+        return "", []
+
+    images = [p.get("url", {}).get("standard", "") for p in photos if p.get("url", {}).get("standard")]
+
+    feature_image = ""
+    for photo in photos:
+        if photo.get("main_photo"):
+            feature_image = photo.get("url", {}).get("standard", "")
+            break
+
+    if not feature_image and images:
+        feature_image = images[0]   # fallback: no photo marked main_photo
+
+    return feature_image, images
 
 
 def _parse_datetime(value: str | None):
@@ -77,21 +100,72 @@ def _to_decimal_safe(value, default=None):
         return float(value)
     except (TypeError, ValueError):
         return default
+    
 
-property_type, property_type_category = resolve_property_type(raw.get("accommodation_type"))
-country_code = raw.get("country") or ""
-coordinates = raw.get("coordinates", {})
-rating = raw.get("rating", {})
+def get_first_room(raw: dict) -> dict:
+    """Return the first room dict from raw['rooms'], or {} if none exist."""
+    rooms = raw.get("rooms") or []
+    return rooms[0] if rooms else {}
 
+
+def resolve_amenities(facilities: list) -> tuple[list, list]:
+    """
+    facilities (raw list of {id, attributes}) -> (amenities, amenity_categories)
+
+    amenities            = list of en-us facility names, e.g. ['Parking', 'Restaurant']
+    amenity_categories   = list of unique en-us facility-type/category names, e.g. ['General', 'Activities']
+    """
+    if not facilities:
+        return [], []
+
+    facility_map = get_accommodation_facility_map()
+    type_name_map = get_facility_type_name_map()
+
+    amenities = []
+    amenity_categories = []
+
+    for facility in facilities:
+        facility_id = str(facility.get("id"))
+        info = facility_map.get(facility_id)
+        if not info:
+            continue
+
+        name = info.get("name")
+        if name:
+            amenities.append(name)
+
+        facility_type = info.get("facility_type")
+        category_name = type_name_map.get(str(facility_type)) if facility_type is not None else None
+        if category_name and category_name not in amenity_categories:
+            amenity_categories.append(category_name)
+
+    return amenities, amenity_categories
 
 
 def process_rental_property(raw: dict) -> dict:
     """Transform one raw rental_property dict into a clean dict for RentalProperty."""
 
-    latitude, longitude = _parse_latlon(raw.get("latlon"))
+    property_type, property_type_category = resolve_property_type(raw.get("accommodation_type"))
+    country_code = raw.get("country") or ""
+    coordinates = raw.get("coordinates", {})
+    rating = raw.get("rating", {})
+    review_score = rating.get("review_score")
+    first_room = get_first_room(raw)
+    number_of_rooms = first_room.get("number_of_rooms", {})
+    maximum_occupancy = first_room.get("maximum_occupancy", {})
+
+    property_id = raw.get("id")
+    search_info = search_price_map.get(property_id, {})
+
+    photos = raw.get("photos") or []
+    feature_image, images = resolve_images(photos)
+
+    facilities = raw.get("facilities") or []
+    amenities, amenity_categories = resolve_amenities(facilities)
+
 
     result = {
-        # --- Identity -------------------------------------------from .static_data import resolve_country_name----------
+        # --- Identity --------------------------------------------------
         "external_id": f"BC-{(raw.get('id') or '').strip()}",
         "feed": 11,
         "feed_provider_id": (str(raw.get("id") or "").strip()),
@@ -113,28 +187,28 @@ def process_rental_property(raw: dict) -> dict:
 
         # --- Ratings & size -----------------------------------------------
         "star_rating": rating.get("stars"),
-        "review_score": rating.get("review_score"),
-        "review_score_general": _to_decimal_safe(raw.get("review_score_general")),
+        "review_score": review_score,
+        "review_score_general": _to_decimal_safe(review_score / 2) if review_score is not None else None,
         "number_of_review": rating.get("number_of_reviews") or 0,
-        "bedroom_count": raw.get("bedroom_count"),
-        "bathroom_count": raw.get("bathroom_count"),
-        "occupancy": raw.get("occupancy"),
-        "max_occupancy": raw.get("max_occupancy"),
+        "bedroom_count": number_of_rooms.get("bedrooms"),
+        "bathroom_count": number_of_rooms.get("bathrooms"),
+        "occupancy": maximum_occupancy.get("total_guests"),
+        "max_occupancy": maximum_occupancy.get("total_guests"),
 
         # --- Pricing & stay rules -----------------------------------------------
-        "currency": raw.get("currency") or "USD",
-        "price": _to_decimal_safe(raw.get("usd_price")),
+        "currency": search_info.get("currency") or "USD",
+        "price": _to_decimal_safe(search_info.get("price")),
         "min_stay": raw.get("min_stay") or 1,
 
         # --- Media -----------------------------------------------------
-        "feature_image": raw.get("feature_image") or "",
-        "images": raw.get("images") or [],
+        "feature_image":   feature_image,
+        "images": images,
 
         # --- Nested source data, stored as-is -----------------------------------------------
-        "amenities": raw.get("amenities") or [],
-        "amenity_categories": raw.get("amenity_categories") or [],
+        "amenities": amenities,
+        "amenity_categories": amenity_categories,
         "policy": raw.get("policy") or {},
-        "distances": raw.get("distances") or {},
+        
         "property_flags": raw.get("property_flags") or {},
 
         # --- Status -----------------------------------------------------

@@ -108,6 +108,81 @@ def get_property_type_category_map() -> dict:
         if row.get("property_type_name")
     }
 
+@lru_cache(maxsize=1)
+def get_country_name_map() -> dict:
+    """
+    Normalized: country_code (lowercase) -> country name.
+    File lives at static/location_mapping/countries.json,
+    alongside the per-country city/district/landmark/region subfolders.
+    e.g. {'ad': 'Andorra', 'ae': 'United Arab Emirates'}
+    """
+    raw = _load_json("static/location_mapping/countries.json")
+    return {code.lower(): name for code, name in raw.items()}
+
+
+def resolve_country_name(country_code: str) -> str:
+    """country_code (any case) -> readable country name, or '' if unknown."""
+    if not country_code:
+        return ""
+    return get_country_name_map().get(country_code.lower(), "")
+
+@lru_cache(maxsize=None)
+def get_city_name_map(country_code: str) -> dict:
+    """
+    Normalized: city_code -> city name, for one country.
+    Built from static/location_mapping/<country_code>/city.json.
+    e.g. get_city_name_map('ae') -> {'-784605': 'Wāsiţ'}
+    """
+    rows = get_location_mapping(country_code, "city")
+    return {
+        str(row["city_code"]): row.get("city", "")
+        for row in rows
+        if row.get("city_code") is not None
+    }
+
+
+def resolve_city_name(country_code: str, city_code) -> str:
+    """(country_code, city_code) -> readable city name, or '' if unknown."""
+    if not country_code or city_code is None:
+        return ""
+    return get_city_name_map(country_code).get(str(city_code), "")
+
+
+
+@lru_cache(maxsize=1)
+def get_accommodation_facility_map() -> dict:
+    """
+    Normalized: facility id (str) -> {'name': en-us name, 'facility_type': type id}.
+    Built from constants.json's accommodation_facilities section.
+    e.g. {'2': {'name': 'Parking', 'facility_type': 16}}
+    """
+    raw = get_constants()
+    facilities = raw.get("accommodation_facilities", {})
+    return {
+        facility_id: {
+            "name": entry.get("name", {}).get("en-us", ""),
+            "facility_type": entry.get("facility_type"),
+        }
+        for facility_id, entry in facilities.items()
+    }
+
+
+@lru_cache(maxsize=1)
+def get_facility_type_name_map() -> dict:
+    """
+    Normalized: facility_type id (str) -> en-us category name.
+    Built from constants.json's facility_types section.
+    e.g. {'16': 'General', '2': 'Activities'}
+    """
+    raw = get_constants()
+    facility_types = raw.get("facility_types", {})
+    return {
+        type_id: entry.get("name", {}).get("en-us", "")
+        for type_id, entry in facility_types.items()
+    }
+
+
+
 def clear_cache():
     """
     Call this if the static files are updated and the app is still running
@@ -123,3 +198,7 @@ def clear_cache():
     get_meal_translations.cache_clear()
     get_accommodation_type_name_map.cache_clear()
     get_property_type_category_map.cache_clear() 
+    get_country_name_map.cache_clear() 
+    get_city_name_map.cache_clear()
+    get_accommodation_facility_map.cache_clear()
+    get_facility_type_name_map.cache_clear()
