@@ -7,7 +7,7 @@ dictionary-shaped in the source JSON (amenities, policy, distances,
 property_flags, images) is stored as JSONField, matching the source
 shape directly instead of being split into extra tables.
 """
-
+from django.contrib.gis.db import models as gis_models
 from django.db import models
 
 
@@ -40,11 +40,14 @@ class RentalProperty(models.Model):
     country_code = models.CharField(max_length=5, blank=True)
     location_display = models.CharField(max_length=255, blank=True)
     partner_location_id = models.CharField(max_length=64, blank=True)
-    # Parsed out of the source's raw "SRID=4326;POINT (lon lat)" string —
-    # see processor.py. Kept as real decimal columns since maps/distance
-    # queries need real numbers, not a string to re-parse every time.
-    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    # Real geographic point now that PostGIS + GEOS are available (see
+    # Dockerfile). geography=True stores it as the `geography` type,
+    # so distance queries (e.g. "within 10km") return real-world meters
+    # directly, without needing to project planar coordinates first.
+    # Django accepts the source's raw EWKT string directly on assignment
+    # (e.g. "SRID=4326;POINT (-88.001641 17.882912)") — no manual parsing
+    # needed in processor.py, GEOS parses it automatically.
+    latlon = gis_models.PointField(srid=4326, geography=True, null=True, blank=True)
 
     # --- Ratings & size -----------------------------------------------
     star_rating = models.PositiveSmallIntegerField(null=True, blank=True)

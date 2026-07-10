@@ -20,6 +20,8 @@ from curses import raw
 import re
 from datetime import datetime
 from django.utils.text import slugify
+from .static_data import resolve_country_name, resolve_city_name
+from django.contrib.gis.geos import Point
 
 from .static_data import get_accommodation_type_name_map, get_property_type_category_map
 
@@ -40,23 +42,24 @@ def resolve_property_type(accommodation_type_code) -> tuple[str, str]:
     return en_us_name, group_name
 
 
-_LATLON_PATTERN = re.compile(r"POINT \(([-\d.]+) ([-\d.]+)\)")
+def resolve_latlon(raw_latitude, raw_longitude):
+    """
+    raw lat/lon (float or str) -> GEOS Point with SRID 4326,
+    ready to assign directly to a PointField (geography=True).
+    Point() takes (x, y) = (longitude, latitude) — order matters!
+    """
+    if raw_latitude is None or raw_longitude is None:
+        return None
+    try:
+        lat = float(raw_latitude)
+        lon = float(raw_longitude)
+    except (TypeError, ValueError):
+        return None
+    return Point(lon, lat, srid=4326)   # x=longitude, y=latitude
 
 
-def _parse_latlon(raw_latlon: str | None) -> tuple[float | None, float | None]:
-    """
-    Source gives coordinates as a WKT-style string:
-        "SRID=4326;POINT (-88.001641 17.882912)"
-    which is (longitude latitude), in that order. Returns (latitude, longitude)
-    or (None, None) if the string is missing or doesn't match.
-    """
-    if not raw_latlon:
-        return None, None
-    match = _LATLON_PATTERN.search(raw_latlon)
-    if not match:
-        return None, None
-    longitude, latitude = match.group(1), match.group(2)
-    return float(latitude), float(longitude)
+
+
 
 
 def _parse_datetime(value: str | None):
@@ -76,6 +79,11 @@ def _to_decimal_safe(value, default=None):
         return default
 
 property_type, property_type_category = resolve_property_type(raw.get("accommodation_type"))
+country_code = raw.get("country") or ""
+coordinates = raw.get("coordinates", {})
+rating = raw.get("rating", {})
+
+
 
 def process_rental_property(raw: dict) -> dict:
     """Transform one raw rental_property dict into a clean dict for RentalProperty."""
@@ -83,11 +91,11 @@ def process_rental_property(raw: dict) -> dict:
     latitude, longitude = _parse_latlon(raw.get("latlon"))
 
     result = {
-        # --- Identity -----------------------------------------------------
+        # --- Identity -------------------------------------------from .static_data import resolve_country_name----------
         "external_id": f"BC-{(raw.get('id') or '').strip()}",
         "feed": 11,
         "feed_provider_id": (str(raw.get("id") or "").strip()),
-        "feed_provider_id": (raw.get("url", {}).get("app") or raw.get("url", {}).get("web")or "").strip(),
+        "feed_provider_url": (raw.get("url", {}).get("app") or raw.get("url", {}).get("web")or "").strip(),
 
         # --- Basic info -----------------------------------------------------
         "property_name": (raw.get("name", {}).get("en-us") or "").strip(),
@@ -96,19 +104,18 @@ def process_rental_property(raw: dict) -> dict:
         "property_type_category": property_type_category,
 
         # --- Location -----------------------------------------------------
-        "city": raw.get("city") or "",
-        "country": raw.get("country") or "",
-        "country_code": raw.get("country_code") or "",
-        "location_display": raw.get("display") or "",
-        "partner_location_id": raw.get("partner_location_id") or "",
-        "latitude": latitude,
-        "longitude": longitude,
+        "city": resolve_city_name(country_code, raw.get("city")),
+        "country": resolve_country_name(raw.get("country") or ""),
+        "country_code": raw.get("country") or "",
+        "location_display": (raw.get("location", {}).get("address", {}).get("en-us") or "").strip(),
+        "partner_location_id": raw.get("city") or "",
+        "latlon": resolve_latlon(coordinates.get("latitude"), coordinates.get("longitude")),
 
         # --- Ratings & size -----------------------------------------------
-        "star_rating": raw.get("star_rating"),
-        "review_score": _to_decimal_safe(raw.get("review_score")),
+        "star_rating": rating.get("stars"),
+        "review_score": rating.get("review_score"),
         "review_score_general": _to_decimal_safe(raw.get("review_score_general")),
-        "number_of_review": raw.get("number_of_review") or 0,
+        "number_of_review": rating.get("number_of_reviews") or 0,
         "bedroom_count": raw.get("bedroom_count"),
         "bathroom_count": raw.get("bathroom_count"),
         "occupancy": raw.get("occupancy"),

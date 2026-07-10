@@ -1,8 +1,17 @@
-APScheduler==3.11.3
-asgiref==3.11.1
+# Pinned to exact versions from a working environment (pip freeze),
+
 Django==6.0.7
 djangorestframework==3.17.1
 psycopg2-binary==2.9.12
 python-decouple==3.8
+APScheduler==3.11.3
+
+# --- transitive dependencies (installed automatically by the above,
+# listed explicitly so the lockfile is complete and reproducible) ---
+asgiref==3.11.1
 sqlparse==0.5.5
 tzlocal==5.4.4
+
+# GDAL is NOT listed here — its version must exactly match the system
+# libgdal installed via apt (see Dockerfile), so it's installed there
+# as a separate step: pip install GDAL==$(gdal-config --version)

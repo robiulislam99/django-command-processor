@@ -1,6 +1,9 @@
 services:
   db:
-    image: postgres:16-alpine
+    # Switched from postgres:16-alpine to the PostGIS-enabled image —
+    # same Postgres 16 underneath, plus the PostGIS extension needed
+    # for storing/querying real geographic points.
+    image: postgis/postgis:16-3.4
     container_name: scheduler_project_db
     restart: unless-stopped
     environment:
@@ -11,6 +14,25 @@ services:
       - "${DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+  web:
+    build: .
+    container_name: scheduler_project_web
+    restart: unless-stopped
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      # Inside Docker's internal network, the DB is reached by its
+      # service name ("db"), not "localhost" — containers on the same
+      # docker-compose network can address each other by service name.
+      DB_HOST: db
+    env_file:
+      - .env
+    depends_on:
+      - db
 
 volumes:
   postgres_data:
