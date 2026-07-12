@@ -16,14 +16,20 @@ The single processing function :
     input always produces the same output, so it's trivial to unit-test.
 """
 
+from curses import raw
 import re
 from datetime import datetime
 from django.utils.text import slugify
-from .static_data import resolve_country_name, resolve_city_name
 from django.contrib.gis.geos import Point
-from .file_locator import search_price_map
-from .static_data import get_accommodation_type_name_map, get_property_type_category_map
-from .static_data import get_accommodation_facility_map, get_facility_type_name_map
+
+from .static_data import (
+    resolve_country_name,
+    resolve_city_name,
+    get_accommodation_type_name_map,
+    get_property_type_category_map,
+    get_accommodation_facility_map,
+    get_facility_type_name_map,
+)
 
 
 def resolve_property_type(accommodation_type_code) -> tuple[str, str]:
@@ -142,12 +148,63 @@ def resolve_amenities(facilities: list) -> tuple[list, list]:
     return amenities, amenity_categories
 
 
-def process_rental_property(raw: dict) -> dict:
-    """Transform one raw rental_property dict into a clean dict for RentalProperty."""
+def resolve_pets_policy(policies: dict) -> str:
+    """policies['pets']['allowed'] ('yes'/'no') -> human-readable text."""
+    allowed = policies.get("pets", {}).get("allowed")
+    if allowed == "no":
+        return "Pets are not allowed"
+    if allowed == "yes":
+        return "Pets are allowed"
+    return "Pet policy not specified"
 
+
+def resolve_checkin_age_policy(policies: dict) -> str:
+    """policies['minimum_checkin_age'] -> human-readable text."""
+    min_age = policies.get("minimum_checkin_age")
+    if min_age is not None and min_age >= 18:
+        return "Only adults are allowed to check in"
+    return "Anyone can check in"
+
+
+def resolve_policy(raw: dict, search_info: dict) -> dict:
+    """
+    Combines pets + checkin-age (from accommodation_details raw)
+    and free_cancellation (from search feed, via search_info)
+    into a single dict for the JSONField.
+    """
+    policies = raw.get("policies") or {}
+    pets_allowed = policies.get("pets", {}).get("allowed")
+    min_checkin_age = policies.get("minimum_checkin_age")
+
+    return {
+        "pets_allowed": pets_allowed == "yes",
+        "pets_policy_text": resolve_pets_policy(policies),
+        "adults_only_checkin": min_checkin_age is not None and min_checkin_age >= 18,
+        "checkin_age_policy_text": resolve_checkin_age_policy(policies),
+        "minimum_checkin_age": min_checkin_age,
+        "free_cancellation": search_info.get("free_cancellation", False),
+    }
+
+def resolve_property_flags(raw: dict) -> dict:
+    """
+    Boolean/flag-style fields from accommodation_details, grouped
+    into a single dict for the property_flags JSONField.
+    """
+    return {
+        "work_friendly_home": bool(raw.get("work_friendly_home", False)),
+        "long_stay_friendly_home": bool(raw.get("long_stay_friendly_home", False)),
+    }
+
+
+def process_rental_property(raw: dict, search_price_map: dict) -> dict:
+    """Transform one raw rental_property dict into a clean dict for RentalProperty."""
+    
+    
+    location = raw.get("location", {})
     property_type, property_type_category = resolve_property_type(raw.get("accommodation_type"))
-    country_code = raw.get("country") or ""
-    coordinates = raw.get("coordinates", {})
+    country_code = location.get("country") or ""
+    coordinates = location.get("coordinates", {})
+    city_code = location.get("city")
     rating = raw.get("rating", {})
     review_score = rating.get("review_score")
     first_room = get_first_room(raw)
@@ -163,26 +220,28 @@ def process_rental_property(raw: dict) -> dict:
     facilities = raw.get("facilities") or []
     amenities, amenity_categories = resolve_amenities(facilities)
 
+    property_name = (raw.get("name", {}).get("en-us") or "").strip()
+   
 
     result = {
         # --- Identity --------------------------------------------------
-        "external_id": f"BC-{(raw.get('id') or '').strip()}",
+        "external_id": f"BC-{str(raw.get('id') or '').strip()}",
         "feed": 11,
         "feed_provider_id": (str(raw.get("id") or "").strip()),
-        "feed_provider_url": (raw.get("url", {}).get("app") or raw.get("url", {}).get("web")or "").strip(),
+        "feed_provider_url": (raw.get("url", {}).get("app") or raw.get("url", {}).get("web") or "").strip(),
 
         # --- Basic info -----------------------------------------------------
-        "property_name": (raw.get("name", {}).get("en-us") or "").strip(),
-        "property_slug": slugify((raw.get("name", {}).get("en-us") or "").strip()),
+        "property_name": property_name,
+        "property_slug": slugify(property_name),
         "property_type": property_type,
         "property_type_category": property_type_category,
 
         # --- Location -----------------------------------------------------
-        "city": resolve_city_name(country_code, raw.get("city")),
-        "country": resolve_country_name(raw.get("country") or ""),
-        "country_code": raw.get("country") or "",
-        "location_display": (raw.get("location", {}).get("address", {}).get("en-us") or "").strip(),
-        "partner_location_id": raw.get("city") or "",
+        "city": resolve_city_name(country_code, city_code),
+        "country": resolve_country_name(country_code),
+        "country_code": country_code,
+        "location_display": (location.get("address", {}).get("en-us") or "").strip(),
+        "partner_location_id": raw.get("partner_location_id") or "",   # confirm actual key name
         "latlon": resolve_latlon(coordinates.get("latitude"), coordinates.get("longitude")),
 
         # --- Ratings & size -----------------------------------------------
@@ -201,22 +260,20 @@ def process_rental_property(raw: dict) -> dict:
         "min_stay": raw.get("min_stay") or 1,
 
         # --- Media -----------------------------------------------------
-        "feature_image":   feature_image,
+        "feature_image": feature_image,
         "images": images,
 
         # --- Nested source data, stored as-is -----------------------------------------------
         "amenities": amenities,
         "amenity_categories": amenity_categories,
-        "policy": raw.get("policy") or {},
-        
-        "property_flags": raw.get("property_flags") or {},
+        "policy": resolve_policy(raw, search_info),
+        "property_flags": resolve_property_flags(raw),
 
         # --- Status -----------------------------------------------------
-        "is_published": bool(raw.get("published", True)),
+        "is_published": raw.get("accommodation_status") == "open",
 
         # --- Source timestamps -----------------------------------------------
-        "source_created_at": _parse_datetime(raw.get("created_at")),
-        "source_updated_at": _parse_datetime(raw.get("updated_at")),
+        
 
         # --- Safety net: keep the full original record -----------------------------------------------
         "raw_data": raw,

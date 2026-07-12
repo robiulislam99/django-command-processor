@@ -99,13 +99,17 @@ def get_accommodation_type_name_map() -> dict:
 def get_property_type_category_map() -> dict:
     """
     Normalized: property_type_name -> group_name.
-    Built once from property_type_categories.json's list-of-dicts shape.
-    e.g. {'Vacation Home': 'House'}
+    Unwraps property_type_categories.json's
+    {'property_type_mapping': {'mapped': [rows]}} shape.
+    e.g. {'Aparthotels': 'Apartment', 'Vacation Home': 'House'}
     """
+    raw = get_property_type_categories()
+    mapped = raw.get("property_type_mapping", {}).get("mapped", [])
+
     return {
         row["property_type_name"]: row.get("group_name", "")
-        for row in get_property_type_categories()
-        if row.get("property_type_name")
+        for row in mapped
+        if isinstance(row, dict) and row.get("property_type_name")
     }
 
 @lru_cache(maxsize=1)

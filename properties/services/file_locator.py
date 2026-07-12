@@ -78,37 +78,28 @@ def list_feed_files(feed: FeedName, date_str: str, bucket: Bucket) -> list[Path]
 
 def read_feed_records(feed: FeedName, date_str: str, bucket: Bucket) -> Iterator[dict]:
     """
-    Read every JSON file for a feed/date/bucket and yield each record's
-    inner `rental_property` (or file's raw top-level dict, if it doesn't
-    use that wrapper — e.g. reviews/search files have a different shape).
+    Read every JSON file for a feed/date/bucket and yield each record.
 
-    This yields one dict per file for now; if a single file ever contains
-    a list of many records instead of one, this is the place to change
-    that, without touching any code that calls it.
+    accommodation_details files wrap a single record in {"rental_property": {...}}.
+    search/reviews/reviews_scores files are a flat top-level list of
+    many records per file. Handle both shapes without guessing wrong.
     """
     for file_path in list_feed_files(feed, date_str, bucket):
         with file_path.open(encoding="utf-8") as f:
             data = json.load(f)
-        # accommodation_details files wrap the record in "rental_property";
-        # other feeds may not — handle both without guessing wrong.
-        yield data.get("rental_property", data)
+
+        if isinstance(data, list):
+            # e.g. search feed: file is a JSON array of records
+            yield from data
+        else:
+            # e.g. accommodation_details: single dict, wrapped in "rental_property"
+            yield data.get("rental_property", data)
 
 
 def build_search_price_map(date_str: str) -> dict:
     """
-    Reads every search feed file for a date (both 'changed' and 'opened'
-    buckets) and builds a lookup: property id -> {currency, price}.
-
-    Search records look like:
-    {
-      "id": 16124699,
-      "currency": {"accommodation": "EUR", "booker": "USD"},
-      "price": {"base": {"accommodation_currency": 107.14, "booker_currency": 122.5}},
-      ...
-    }
-
-    Call this ONCE per date, before processing accommodation_details records,
-    then look up each property by raw.get("id") in the returned dict.
+    Reads every search feed file for a date and builds a lookup:
+    property id -> {currency, price, free_cancellation}.
     """
     price_map = {}
     for bucket in ("changed", "opened"):
@@ -116,9 +107,17 @@ def build_search_price_map(date_str: str) -> dict:
             record_id = record.get("id")
             if record_id is None:
                 continue
+
+            products = record.get("products") or []
+            free_cancellation = any(
+                product.get("policies", {}).get("cancellation", {}).get("type") == "free_cancellation"
+                for product in products
+            )
+
             price_map[record_id] = {
                 "currency": record.get("currency", {}).get("booker"),
                 "price": record.get("price", {}).get("base", {}).get("booker_currency"),
+                "free_cancellation": free_cancellation,   # <-- নতুন যোগ হলো
             }
     return price_map
 

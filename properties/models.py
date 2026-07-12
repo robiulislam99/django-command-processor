@@ -75,15 +75,15 @@ class RentalProperty(models.Model):
     amenities = models.JSONField(default=list, blank=True)
     amenity_categories = models.JSONField(default=list, blank=True)
     policy = models.JSONField(default=dict, blank=True)
-    distances = models.JSONField(default=dict, blank=True)
+    
     property_flags = models.JSONField(default=dict, blank=True)
 
     # --- Status -----------------------------------------------------
     is_published = models.BooleanField(default=True)
 
     # --- Source timestamps (from the JSON itself, NOT our own bookkeeping) -----------------------------------------------
-    source_created_at = models.DateTimeField(null=True, blank=True)
-    source_updated_at = models.DateTimeField(null=True, blank=True)
+    source_created_at = models.DateTimeField(auto_now_add=True)
+    source_updated_at = models.DateTimeField(auto_now=True)
 
     # --- Our own bookkeeping -----------------------------------------------
     raw_data = models.JSONField(
