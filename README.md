@@ -47,3 +47,5 @@ sync_accommodation_details("20260708")
 # Cache clear করা (static file বদলালে)
 pythonfrom properties.services.static_data import clear_cache
 clear_cache()
+
+docker compose exec web python manage.py sync_booking_properties 20260708
