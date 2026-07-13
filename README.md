@@ -21,3 +21,29 @@ pip install -r requirements.txt
 ## Branching strategy
 Each feature is built on its own branch off `main`:
 `feature/<short-description>`, merged via PR once working.
+
+
+# Django shell (Python interactive console)
+docker compose exec web python manage.py shell
+
+# PostgreSQL shell (সরাসরি SQL চালানোর জন্য)
+docker compose exec db psql -U <db_user> -d <db_name>
+
+# Container status/logs check
+docker stats
+docker compose logs -f web
+
+# Django Migration (model change করলে)
+bashdocker compose exec web python manage.py makemigrations
+docker compose exec web python manage.py migrate
+
+# Admin User বানানো (Django Admin দেখার জন্য)
+bashdocker compose exec web python manage.py createsuperuser
+
+# Django Shell এ চালানোর কমান্ড (python manage.py shell এর ভিতরে) Sync চালানো (মূল pipeline)
+pythonfrom properties.services.sync import sync_accommodation_details
+sync_accommodation_details("20260708")
+
+# Cache clear করা (static file বদলালে)
+pythonfrom properties.services.static_data import clear_cache
+clear_cache()
