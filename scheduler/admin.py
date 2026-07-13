@@ -1,3 +1,9 @@
 from django.contrib import admin
+from .models import SyncJob
 
-# Register your models here.
+
+@admin.register(SyncJob)
+class SyncJobAdmin(admin.ModelAdmin):
+    list_display = ("job_name", "date_param", "status", "started_at", "finished_at", "created_count", "updated_count", "error_count")
+    list_filter = ("status", "job_name")
+    readonly_fields = [f.name for f in SyncJob._meta.fields]
