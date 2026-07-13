@@ -56,3 +56,38 @@ class SyncJob(models.Model):
         self.error_message = error_message
         self.finished_at = timezone.now()
         self.save(update_fields=["status", "error_message", "finished_at"])
+
+
+class ScheduleConfig(models.Model):
+    """
+    Defines WHEN a command should run automatically.
+    A single active config per frequency type is typical, but this
+    allows multiple, e.g. different commands on different schedules.
+    """
+
+    class Frequency(models.TextChoices):
+        DAILY = "daily", "Daily"
+        WEEKLY = "weekly", "Weekly"
+        MONTHLY = "monthly", "Monthly"
+
+    class Weekday(models.IntegerChoices):
+        MONDAY = 0, "Monday"
+        TUESDAY = 1, "Tuesday"
+        WEDNESDAY = 2, "Wednesday"
+        THURSDAY = 3, "Thursday"
+        FRIDAY = 4, "Friday"
+        SATURDAY = 5, "Saturday"
+        SUNDAY = 6, "Sunday"
+
+    command_name = models.CharField(max_length=100, default="sync_booking_properties")
+    frequency = models.CharField(max_length=10, choices=Frequency.choices)
+
+    run_time = models.TimeField(help_text="Time of day to run, e.g. 02:00")
+    weekday = models.IntegerField(choices=Weekday.choices, null=True, blank=True, help_text="Required for weekly")
+    day_of_month = models.IntegerField(null=True, blank=True, help_text="Required for monthly (1-28 recommended)")
+
+    is_active = models.BooleanField(default=True)
+    last_triggered_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.command_name} ({self.frequency} @ {self.run_time})"
