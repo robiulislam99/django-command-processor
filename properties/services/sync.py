@@ -16,42 +16,32 @@ logger = logging.getLogger("properties.sync")
 
 
 def sync_accommodation_details(date_str: str) -> dict:
-    """
-    Process every accommodation_details record for a date and save to DB.
-    Returns a summary dict; also logs progress/errors to logs/sync.log.
-    """
     logger.info(f"Starting sync for date={date_str}")
     search_price_map = build_search_price_map(date_str)
-
-    created_count = 0
-    updated_count = 0
-    error_count = 0
+    created_count = updated_count = error_count = 0
 
     for raw in iter_all_accommodation_details(date_str):
         try:
             processed = process_rental_property(raw, search_price_map)
             feed_provider_id = processed.pop("feed_provider_id")
 
-            obj, created = RentalProperty.objects.update_or_create(
-                feed_provider_id=feed_provider_id,
-                defaults=processed,
-            )
+            existing = RentalProperty.objects.filter(feed_provider_id=feed_provider_id).first()
 
-            if created:
-                created_count += 1
-            else:
+            if existing:
+                for field, new_value in processed.items():
+                    if new_value not in (None, "", [], {}):
+                        setattr(existing, field, new_value)
+                existing.save()
                 updated_count += 1
+            else:
+                RentalProperty.objects.create(feed_provider_id=feed_provider_id, **processed)
+                created_count += 1
 
         except Exception as e:
             error_count += 1
             logger.error(f"Failed to process property (raw id={raw.get('id')}): {e}", exc_info=True)
             continue
 
-    summary = {
-        "date": date_str,
-        "created": created_count,
-        "updated": updated_count,
-        "errors": error_count,
-    }
+    summary = {"date": date_str, "created": created_count, "updated": updated_count, "errors": error_count}
     logger.info(f"Finished sync for date={date_str}: {summary}")
     return summary

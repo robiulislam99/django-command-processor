@@ -11,5 +11,5 @@ class SyncJobAdmin(admin.ModelAdmin):
 
 @admin.register(ScheduleConfig)
 class ScheduleConfigAdmin(admin.ModelAdmin):
-    list_display = ("command_name", "frequency", "run_time", "weekday", "day_of_month", "is_active", "last_triggered_at")
-    list_filter = ("frequency", "is_active")
+    list_display = ("command_name", "frequency", "run_time", "weekday", "day_of_month", "status", "is_active", "last_triggered_at")
+    list_filter = ("frequency", "is_active", "status")

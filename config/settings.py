@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     # local apps
     'properties',
     'scheduler',
+    'rest_framework',
 ]
 
 MIDDLEWARE = [

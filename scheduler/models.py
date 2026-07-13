@@ -1,5 +1,6 @@
 from django.db import models
 from django.utils import timezone
+from django.core.exceptions import ValidationError
 
 
 class SyncJob(models.Model):
@@ -60,9 +61,10 @@ class SyncJob(models.Model):
 
 class ScheduleConfig(models.Model):
     """
-    Defines WHEN a command should run automatically.
-    A single active config per frequency type is typical, but this
-    allows multiple, e.g. different commands on different schedules.
+    Defines WHEN a command should run automatically, and mirrors the
+    lifecycle status of its most recent triggered run
+    (starting -> processing -> completed / failed).
+    status stays NULL until this schedule has been triggered at least once.
     """
 
     class Frequency(models.TextChoices):
@@ -79,6 +81,12 @@ class ScheduleConfig(models.Model):
         SATURDAY = 5, "Saturday"
         SUNDAY = 6, "Sunday"
 
+    class Status(models.TextChoices):
+        STARTING = "starting", "Starting"
+        PROCESSING = "processing", "Processing"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
     command_name = models.CharField(max_length=100, default="sync_booking_properties")
     frequency = models.CharField(max_length=10, choices=Frequency.choices)
 
@@ -87,7 +95,72 @@ class ScheduleConfig(models.Model):
     day_of_month = models.IntegerField(null=True, blank=True, help_text="Required for monthly (1-28 recommended)")
 
     is_active = models.BooleanField(default=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, null=True, blank=True,
+        help_text="Lifecycle status of the most recent triggered run. Null until first triggered.",
+    )
     last_triggered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-run_time"]
 
     def __str__(self):
         return f"{self.command_name} ({self.frequency} @ {self.run_time})"
+
+    def clean(self):
+        """
+        Enforce that each frequency type has exactly the fields it needs:
+          - daily:   run_time only
+          - weekly:  run_time + weekday
+          - monthly: run_time + day_of_month
+        """
+        errors = {}
+
+        if not self.run_time:
+            errors["run_time"] = "run_time is required for every schedule."
+
+        if self.frequency == self.Frequency.DAILY:
+            if self.weekday is not None:
+                errors["weekday"] = "weekday must not be set for a daily schedule."
+            if self.day_of_month is not None:
+                errors["day_of_month"] = "day_of_month must not be set for a daily schedule."
+
+        elif self.frequency == self.Frequency.WEEKLY:
+            if self.weekday is None:
+                errors["weekday"] = "weekday is required for a weekly schedule."
+            if self.day_of_month is not None:
+                errors["day_of_month"] = "day_of_month must not be set for a weekly schedule."
+
+        elif self.frequency == self.Frequency.MONTHLY:
+            if self.day_of_month is None:
+                errors["day_of_month"] = "day_of_month is required for a monthly schedule."
+            elif not (1 <= self.day_of_month <= 28):
+                errors["day_of_month"] = "day_of_month must be between 1 and 28 (to stay valid across all months)."
+            if self.weekday is not None:
+                errors["weekday"] = "weekday must not be set for a monthly schedule."
+
+        else:
+            errors["frequency"] = f"Unknown frequency: {self.frequency}"
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()   # ensures clean() always runs, even outside forms/admin
+        super().save(*args, **kwargs)
+
+    def mark_starting(self):
+        self.status = self.Status.STARTING
+        self.save(update_fields=["status"])
+
+    def mark_processing(self):
+        self.status = self.Status.PROCESSING
+        self.save(update_fields=["status"])
+
+    def mark_completed(self):
+        self.status = self.Status.COMPLETED
+        self.save(update_fields=["status"])
+
+    def mark_failed(self):
+        self.status = self.Status.FAILED
+        self.save(update_fields=["status"])
