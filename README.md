@@ -62,8 +62,3 @@ curl http://localhost:8000/api/properties/BC-9240931/
 curl -X POST http://localhost:8000/api/properties/BC-9240931/reprocess/
 ```
 
-## Known Limitation
-
-`changelog/<date>/` (which lists exactly which IDs changed) is not yet
-used to filter the sync — currently every record in
-`accommodation_details/<date>/` is processed. Planned next step.
