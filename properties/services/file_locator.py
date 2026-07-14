@@ -40,19 +40,37 @@ def format_date(d: date_type) -> str:
 
 def get_changelog_ids(date_str: str, kind: Literal["changed", "opened", "closed"] = "changed") -> list:
     """
-    Read changelog/<date>/booking_<kind>_<date>.json — a flat list of
+    Read changelog/<date>/booking_<kind>_*.json — a flat list of
     property IDs. `kind` is one of:
-      - 'changed': properties updated that day (existing behavior)
+      - 'changed': properties updated that day
       - 'opened':  properties newly added/listed that day
       - 'closed':  properties removed/delisted that day
 
-    Returns [] if the file doesn't exist yet for that date/kind.
+    Matches by folder (date_str) and file prefix (booking_<kind>_),
+    regardless of the date embedded in the filename itself — this
+    tolerates cases where the folder date and the filename date drift
+    apart (e.g. test data reused under a new date folder).
+
+    Handles both possible JSON shapes:
+      - a flat list:        [123, 456, ...]
+      - a wrapped dict:      {"changed": [123, 456, ...]}
+
+    Returns [] if no matching file exists for that date/kind.
     """
-    file_path = _data_dir() / "changelog" / date_str / f"booking_{kind}_{date_str}.json"
-    if not file_path.exists():
+    folder = _data_dir() / "changelog" / date_str
+    if not folder.exists():
         return []
-    with file_path.open(encoding="utf-8") as f:
-        return json.load(f)
+
+    matches = sorted(folder.glob(f"booking_{kind}_*.json"))
+    if not matches:
+        return []
+
+    with matches[0].open(encoding="utf-8") as f:
+        data = json.load(f)
+
+    if isinstance(data, dict):
+        return data.get(kind, [])
+    return data
 
 
 # Kept as a thin wrapper for backwards compatibility with existing calls
