@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div style="padding: 20px; max-width: 700px;">
+  <h2>Reprocess Property from Booking.com</h2>
+
+  <label for="external_id">External ID (e.g. BC-9240931):</label><br>
+  <input type="text" id="external_id" style="width: 300px; padding: 6px; margin: 8px 0;">
+  <button id="reprocessBtn" class="default">Fetch from Booking.com &amp; Update</button>
+
+  <div id="resultArea" style="margin-top: 20px; display: none;">
+    <h3>Updated Property Data</h3>
+    <textarea id="dataBox" rows="20" style="width: 100%; font-family: monospace;" readonly></textarea>
+  </div>
+  <p id="statusMsg" style="margin-top: 10px;"></p>
+</div>
+
+<script>
+  document.getElementById("reprocessBtn").addEventListener("click", async () => {
+    const id = document.getElementById("external_id").value.trim();
+    if (!id) return alert("Please enter an External ID.");
+
+    const confirmed = confirm(
+      "This will fetch today's data for this property from the Booking.com feed and overwrite the current record where new data is available. Continue?"
+    );
+    if (!confirmed) return;
+
+    const statusMsg = document.getElementById("statusMsg");
+    statusMsg.textContent = "Processing...";
+
+    const res = await fetch(`/api/properties/${id}/reprocess/`, {
+      method: "POST",
+      headers: { "X-CSRFToken": "{{ csrf_token }}" },
+    });
+
+    const data = await res.json();
+
+    if (res.ok) {
+      statusMsg.textContent = "Reprocessed successfully.";
+      document.getElementById("dataBox").value = JSON.stringify(data, null, 2);
+      document.getElementById("resultArea").style.display = "block";
+    } else {
+      statusMsg.textContent = "Failed: " + JSON.stringify(data);
+    }
+  });
+</script>
+{% endblock %}

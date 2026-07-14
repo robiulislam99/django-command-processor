@@ -228,7 +228,7 @@ def process_rental_property(raw: dict, search_price_map: dict) -> dict:
         "external_id": f"BC-{str(raw.get('id') or '').strip()}",
         "feed": 11,
         "feed_provider_id": (str(raw.get("id") or "").strip()),
-        "feed_provider_url": (raw.get("url", {}).get("app") or raw.get("url", {}).get("web") or "").strip(),
+        "feed_provider_url": (raw.get("url", {}).get("web") or "").strip(),
 
         # --- Basic info -----------------------------------------------------
         "property_name": property_name,

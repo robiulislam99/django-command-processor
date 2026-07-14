@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'properties',
     'scheduler',
     'rest_framework',
+    'api_tools',
 ]
 
 MIDDLEWARE = [

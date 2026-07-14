@@ -1,0 +1,77 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div style="padding: 20px; max-width: 700px;">
+  <h2>Retrieve / Update Property</h2>
+
+  <label for="external_id">External ID (e.g. BC-9240931):</label><br>
+  <input type="text" id="external_id" style="width: 300px; padding: 6px; margin: 8px 0;">
+  <button id="fetchBtn" class="button">Fetch</button>
+
+  <div id="resultArea" style="margin-top: 20px; display: none;">
+    <h3>Property Data</h3>
+    <textarea id="dataBox" rows="20" style="width: 100%; font-family: monospace;"></textarea>
+    <br><br>
+    <button id="updateBtn" class="default">Update</button>
+    <span id="statusMsg" style="margin-left: 10px;"></span>
+  </div>
+</div>
+
+<script>
+  const fetchBtn = document.getElementById("fetchBtn");
+  const updateBtn = document.getElementById("updateBtn");
+  const resultArea = document.getElementById("resultArea");
+  const dataBox = document.getElementById("dataBox");
+  const statusMsg = document.getElementById("statusMsg");
+
+  function getExternalId() {
+    return document.getElementById("external_id").value.trim();
+  }
+
+  fetchBtn.addEventListener("click", async () => {
+    const id = getExternalId();
+    if (!id) return alert("Please enter an External ID.");
+
+    statusMsg.textContent = "Loading...";
+    const res = await fetch(`/api/properties/${id}/`);
+    if (!res.ok) {
+      statusMsg.textContent = "Not found.";
+      resultArea.style.display = "none";
+      return;
+    }
+    const data = await res.json();
+    dataBox.value = JSON.stringify(data, null, 2);
+    resultArea.style.display = "block";
+    statusMsg.textContent = "";
+  });
+
+  updateBtn.addEventListener("click", async () => {
+    const confirmed = confirm("Are you sure you want to save these changes to the database?");
+    if (!confirmed) return;
+
+    const id = getExternalId();
+    let payload;
+    try {
+      payload = JSON.parse(dataBox.value);
+    } catch (e) {
+      return alert("Invalid JSON in the data box.");
+    }
+
+    const res = await fetch(`/api/properties/${id}/`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": "{{ csrf_token }}",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.ok) {
+      statusMsg.textContent = "Updated successfully.";
+    } else {
+      const err = await res.json();
+      statusMsg.textContent = "Update failed: " + JSON.stringify(err);
+    }
+  });
+</script>
+{% endblock %}
